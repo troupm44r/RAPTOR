@@ -40,11 +40,14 @@ st.markdown(f"""
     header[data-testid="stHeader"] button,
     header[data-testid="stHeader"] svg {{ color: white !important; fill: white !important; }}
 
-    /* Titre fixe collé au header */
+    /* Titre fixe sous le header */
     .app-title {{
         background: linear-gradient(90deg, {VERT_FONCE} 0%, {VERT_MED} 100%);
         color: white; font-size: 1.15rem; font-weight: 700;
-        padding: 0.6rem 1.5rem; margin: 0 0 1rem 0;
+        padding: 0.6rem 1.5rem; 
+        margin-top: 0.5rem;
+        margin-bottom: 1rem;
+        border-radius: 6px;
         box-shadow: 0 2px 6px rgba(0,0,0,0.12);
     }}
 
@@ -78,9 +81,13 @@ st.markdown(f"""
         margin-top: 0.3rem !important;
     }}
 
-    /* Espacement général */
-    .block-container {{ padding-top: 0 !important; padding-left: 1.5rem !important;
-                        padding-right: 1.5rem !important; padding-bottom: 1rem !important; }}
+    /* Espacement général corrigé */
+    .block-container {{ 
+        padding-top: 4rem !important; 
+        padding-left: 1.5rem !important;
+        padding-right: 1.5rem !important; 
+        padding-bottom: 1rem !important; 
+    }}
     div[data-testid="stVerticalBlock"] > div {{ gap: 0rem !important; }}
     .stMarkdown p {{ margin-bottom: 0.2rem !important; }}
     .stMultiSelect {{ margin-bottom: 0.1rem !important; }}
@@ -109,7 +116,7 @@ st.markdown(f"""
 st.markdown('<div class="app-title">🌿 ORGC Analytics — Dashboard Professionnel</div>', unsafe_allow_html=True)
 
 # ==========================================
-# CHARGEMENT
+# CHARGEMENT DES DONNÉES
 # ==========================================
 @st.cache_data
 def load_data():
@@ -136,15 +143,9 @@ df = load_data()
 if df is None:
     st.stop()
 
-def uniques(col_key):
-    col = COLONNES.get(col_key)
-    if not col or col not in df.columns:
-        return []
-    vals = df[col].dropna().astype(str).unique()
-    return sorted([v for v in vals if v.strip() not in ("", "nan", "None")])
-
-opts = {k: uniques(k) for k in ["modalite", "commune", "annee", "culture", "dpt", "secteur", "sol", "systeme"]}
-
+# ==========================================
+# INITIALISATION DES ÉTATS ET FILTRES DESCENDANTS
+# ==========================================
 for k in ["f_pratiques", "f_commune", "f_annee", "f_culture",
           "f_dpt", "f_secteur", "f_sol", "f_systeme"]:
     if k not in st.session_state:
@@ -155,6 +156,37 @@ def reset_filters():
               "f_dpt", "f_secteur", "f_sol", "f_systeme"]:
         st.session_state[k] = []
     st.rerun()
+
+# --- CASCADE DESCENDANTE : DPT -> SECTEUR -> COMMUNE ---
+
+opts_dpt = sorted([v for v in df[COLONNES["dpt"]].dropna().astype(str).unique() if v.strip() not in ("", "nan", "None")])
+
+df_secteur = df.copy()
+if st.session_state.f_dpt:
+    df_secteur = df_secteur[df_secteur[COLONNES["dpt"]].astype(str).isin(st.session_state.f_dpt)]
+opts_secteur = sorted([v for v in df_secteur[COLONNES["secteur"]].dropna().astype(str).unique() if v.strip() not in ("", "nan", "None")])
+
+st.session_state.f_secteur = [s for s in st.session_state.f_secteur if s in opts_secteur]
+
+df_commune = df_secteur.copy()
+if st.session_state.f_secteur:
+    df_commune = df_commune[df_commune[COLONNES["secteur"]].astype(str).isin(st.session_state.f_secteur)]
+opts_commune = sorted([v for v in df_commune[COLONNES["commune"]].dropna().astype(str).unique() if v.strip() not in ("", "nan", "None")])
+
+st.session_state.f_commune = [c for c in st.session_state.f_commune if c in opts_commune]
+
+def uniques(col_key):
+    col = COLONNES.get(col_key)
+    if not col or col not in df.columns:
+        return []
+    vals = df[col].dropna().astype(str).unique()
+    return sorted([v for v in vals if v.strip() not in ("", "nan", "None")])
+
+opts_pratique = uniques("modalite")
+opts_annee    = uniques("annee")
+opts_culture  = uniques("culture")
+opts_sol      = uniques("sol")
+opts_systeme  = uniques("systeme")
 
 def get_filtered_data():
     dff = df.copy()
@@ -179,27 +211,40 @@ col_g, col_d = st.columns([1, 2.5], gap="medium")
 # ===== GAUCHE =====
 with col_g:
     st.markdown('<div class="panel"><div class="panel-title">🎯 1. Pratiques</div>', unsafe_allow_html=True)
-    st.multiselect("Pratiques", options=opts["modalite"], key="f_pratiques", label_visibility="collapsed")
+    st.multiselect("Pratiques", options=opts_pratique, key="f_pratiques", label_visibility="collapsed")
     st.caption("Vide = toutes")
     st.markdown('</div>', unsafe_allow_html=True)
 
     st.markdown('<div class="panel"><div class="panel-title">📍 2. Localisation & Année</div>', unsafe_allow_html=True)
+    st.markdown("**Département**")
+    st.multiselect("Département", options=opts_dpt, key="f_dpt", label_visibility="collapsed")
+
+    st.markdown("**Secteur**")
+    st.multiselect("Secteur", options=opts_secteur, key="f_secteur", label_visibility="collapsed")
+
     c1, c2 = st.columns(2)
     with c1:
         st.markdown("**Commune**")
-        st.multiselect("Commune", options=opts["commune"], key="f_commune", label_visibility="collapsed")
+        st.multiselect("Commune", options=opts_commune, key="f_commune", label_visibility="collapsed")
     with c2:
         st.markdown("**Année**")
-        st.multiselect("Année", options=opts["annee"], key="f_annee", label_visibility="collapsed")
+        st.multiselect("Année", options=opts_annee, key="f_annee", label_visibility="collapsed")
+    
     st.caption("Vide = toutes les valeurs")
     st.markdown('</div>', unsafe_allow_html=True)
 
     st.markdown('<div class="panel"><div class="panel-title">🔍 3. Filtres avancés</div>', unsafe_allow_html=True)
     st.caption("Vide = tout inclus")
-    for key, label in [("culture","🌱 Culture"),("dpt","📌 Département"),
-                        ("secteur","🗺️ Secteur"),("sol","🪨 Sol"),("systeme","⚙️ Système")]:
-        st.markdown(f"**{label}**")
-        st.multiselect(label, options=opts[key], key=f"f_{key}", label_visibility="collapsed")
+    
+    st.markdown("**🌱 Culture**")
+    st.multiselect("Culture", options=opts_culture, key="f_culture", label_visibility="collapsed")
+    
+    st.markdown("**🪨 Sol**")
+    st.multiselect("Sol", options=opts_sol, key="f_sol", label_visibility="collapsed")
+    
+    st.markdown("**⚙️ Système**")
+    st.multiselect("Système", options=opts_systeme, key="f_systeme", label_visibility="collapsed")
+
     st.button("🔄 Réinitialiser", on_click=reset_filters)
     st.markdown('</div>', unsafe_allow_html=True)
 
@@ -223,7 +268,6 @@ with col_d:
     pratiques_actives = pratiques if pratiques else sorted(dff[col_m].dropna().unique().tolist())
     dff_p = dff[dff[col_m].isin(pratiques_actives)]
 
-    # Pivot calculé une seule fois
     df_pivot = pd.DataFrame()
     n_essais = 0
     if filtre_actif and len(dff_p) > 0:
@@ -272,88 +316,115 @@ with col_d:
         st.info("Aucune donnée à afficher.")
     st.markdown('</div>', unsafe_allow_html=True)
 
-    # --- GRAPHIQUE ---
+    # --- GRAPHIQUES ---
     st.markdown('<div class="panel"><div class="panel-title">📊 Rendements nets comparés (q/ha)</div>', unsafe_allow_html=True)
 
     if not filtre_actif:
         st.info("👈 Pratique + commune + année requis pour afficher le graphique.")
     elif n_essais > 0 and len(df_pivot) > 0:
 
-        chart_slot = st.empty()
-        chart_slot.markdown("⏳ Génération du graphique...", unsafe_allow_html=True)
-        if True:
-            couleurs = ["#16a34a","#dc2626","#2563eb","#9333ea","#f59e0b","#06b6d4","#ec4899","#84cc16"]
+        # --- SELECTION DU MODE D'AFFICHAGE (3 CHOIX) ---
+        mode_graph = st.radio(
+            "Structure de l'affichage :",
+            options=["Un seul plot (Tout)", "Un plot par Année", "Un plot par Site"],
+            horizontal=True
+        )
 
-            if n_essais > 12:
-                pratiques_dispo = [p for p in pratiques_actives if p in df_pivot.columns]
-                df_plot = df_pivot.groupby([col_co, col_cu])[pratiques_dispo].mean().reset_index()
-                labels_x = (df_plot[col_co] + "\n" + df_plot[col_cu]).tolist()
-                sub = "Moyennes par Commune + Culture"
-            else:
-                pratiques_dispo = [p for p in pratiques_actives if p in df_pivot.columns]
-                df_plot = df_pivot.copy()
-                labels_x = (df_plot[col_co] + "\n(" + df_plot[col_an] + ")\n" + df_plot[col_cu]).tolist()
-                sub = "Détail par site"
+        couleurs = ["#16a34a", "#dc2626", "#2563eb", "#9333ea", "#f59e0b", "#06b6d4", "#ec4899", "#84cc16"]
 
-            if pratiques_dispo and len(df_plot) > 0:
-                n_sites = len(df_plot)
-                # Largeur dynamique : min 8, +1.2 par site, max 20
-                fig_w = min(max(8, n_sites * 1.4 * len(pratiques_dispo)), 22)
-                fig_h = 5.5
+        # Fonction générique de création de graphique Matplotlib
+        def tracer_graphique(df_data, labels, titre, sub_titre):
+            pratiques_dispo = [p for p in pratiques_actives if p in df_data.columns]
+            if not pratiques_dispo:
+                return
 
-                fig, ax = plt.subplots(figsize=(fig_w, fig_h), dpi=100)
-                fig.patch.set_facecolor("#f0fdf4")
-                ax.set_facecolor("#f0fdf4")
+            n_items = len(df_data)
+            fig_w = min(max(8, n_items * 1.4 * len(pratiques_dispo)), 22)
+            fig_h = 5.2
 
-                indices = np.arange(n_sites)
-                n_bars  = len(pratiques_dispo)
-                bar_w   = min(0.7 / n_bars, 0.25)
+            fig, ax = plt.subplots(figsize=(fig_w, fig_h), dpi=100)
+            fig.patch.set_facecolor("#f0fdf4")
+            ax.set_facecolor("#f0fdf4")
 
-                for i, p in enumerate(pratiques_dispo):
-                    vals   = pd.to_numeric(df_plot[p], errors="coerce").values
-                    offset = (i - (n_bars - 1) / 2) * bar_w
-                    bars   = ax.bar(indices + offset, vals, bar_w,
-                                    label=p, color=couleurs[i % len(couleurs)],
-                                    edgecolor="white", linewidth=1.2)
-                    for bar in bars:
-                        h = bar.get_height()
-                        if not np.isnan(h) and h > 0:
-                            ax.text(bar.get_x() + bar.get_width()/2, h + 0.4,
-                                    f"{h:.1f}", ha="center", va="bottom",
-                                    fontsize=7.5, fontweight="bold", color="#14532d")
+            indices = np.arange(n_items)
+            n_bars = len(pratiques_dispo)
+            bar_w = min(0.7 / n_bars, 0.25)
 
-                # Labels x avec rotation adaptative
-                rot = 0 if n_sites <= 4 else 25
-                ax.set_xticks(indices)
-                ax.set_xticklabels(labels_x, rotation=rot,
-                                   ha="right" if rot else "center",
-                                   fontsize=8, color="#374151")
+            for i, p in enumerate(pratiques_dispo):
+                vals = pd.to_numeric(df_data[p], errors="coerce").values
+                offset = (i - (n_bars - 1) / 2) * bar_w
+                bars = ax.bar(indices + offset, vals, bar_w,
+                              label=p, color=couleurs[i % len(couleurs)],
+                              edgecolor="white", linewidth=1.2)
+                for bar in bars:
+                    h = bar.get_height()
+                    if not np.isnan(h) and h > 0:
+                        ax.text(bar.get_x() + bar.get_width()/2, h + 0.4,
+                                f"{h:.1f}", ha="center", va="bottom",
+                                fontsize=7.5, fontweight="bold", color="#14532d")
 
-                ax.set_ylabel("Rendement Net (q/ha)", fontsize=10,
-                              fontweight="bold", color="#374151")
-                # Titre en deux lignes pour éviter le dépassement
-                ax.set_title(f"Comparaison des rendements\n{sub}",
-                             fontsize=11, fontweight="bold",
-                             color="#14532d", pad=10)
-                ax.legend(frameon=True, facecolor="white",
-                          edgecolor=VERT_BORDER, fontsize=8,
-                          loc="upper right", framealpha=0.95)
-                ax.grid(axis="y", linestyle="--", alpha=0.4, color="#bbf7d0")
-                for spine in ax.spines.values():
-                    spine.set_color(VERT_BORDER)
+            rot = 0 if n_items <= 4 else 25
+            ax.set_xticks(indices)
+            ax.set_xticklabels(labels, rotation=rot, ha="right" if rot else "center",
+                               fontsize=8, color="#374151")
 
-                # Marge haute pour les étiquettes de valeurs
-                ymax = ax.get_ylim()[1]
-                ax.set_ylim(0, ymax * 1.12)
+            ax.set_ylabel("Rendement Net (q/ha)", fontsize=10, fontweight="bold", color="#374151")
+            ax.set_title(f"{titre}\n{sub_titre}", fontsize=11, fontweight="bold", color="#14532d", pad=10)
+            ax.legend(frameon=True, facecolor="white", edgecolor=VERT_BORDER, fontsize=8, loc="upper right", framealpha=0.95)
+            ax.grid(axis="y", linestyle="--", alpha=0.4, color="#bbf7d0")
+            
+            for spine in ax.spines.values():
+                spine.set_color(VERT_BORDER)
 
-                plt.tight_layout(pad=1.5)
-                chart_slot.pyplot(fig, use_container_width=True)
-                plt.close(fig)
-            else:
-                st.info("Pas assez de données pour tracer le graphique.")
+            ymax = ax.get_ylim()[1]
+            ax.set_ylim(0, ymax * 1.12)
+
+            plt.tight_layout(pad=1.5)
+            st.pyplot(fig, use_container_width=True)
+            plt.close(fig)
+
+        # ==================== OPTION 1 : UN SEUL PLOT ====================
+        if mode_graph == "Un seul plot (Tout)":
+            labels_x = (df_pivot[col_co] + "\n" + df_pivot[col_cu] + "\n(" + df_pivot[col_an].astype(str) + ")").tolist()
+            tracer_graphique(
+                df_pivot, 
+                labels_x, 
+                "Comparaison globale des rendements", 
+                "Toutes les combinaisons sélectionnées"
+            )
+
+        # ==================== OPTION 2 : UN PLOT PAR ANNÉE ====================
+        elif mode_graph == "Un plot par Année":
+            annees_dispo = sorted(df_pivot[col_an].dropna().unique().tolist())
+            for annee in annees_dispo:
+                df_sub = df_pivot[df_pivot[col_an] == annee]
+                if len(df_sub) == 0:
+                    continue
+                labels_x = (df_sub[col_co] + "\n" + df_sub[col_cu]).tolist()
+                tracer_graphique(
+                    df_sub, 
+                    labels_x, 
+                    f"Comparaison des rendements — Campagne {annee}", 
+                    "Détail par site"
+                )
+
+        # ==================== OPTION 3 : UN PLOT PAR SITE ====================
+        elif mode_graph == "Un plot par Site":
+            df_pivot['site'] = df_pivot[col_co] + " — " + df_pivot[col_cu]
+            sites_dispo = sorted(df_pivot['site'].dropna().unique().tolist())
+            for site in sites_dispo:
+                df_sub = df_pivot[df_pivot['site'] == site].sort_values(by=col_an)
+                if len(df_sub) == 0:
+                    continue
+                labels_x = df_sub[col_an].astype(str).tolist()
+                tracer_graphique(
+                    df_sub, 
+                    labels_x, 
+                    f"Comparaison des rendements — Site : {site}", 
+                    "Évolution au fil des campagnes"
+                )
+
     else:
         st.warning("Aucune donnée disponible pour le graphique.")
 
     st.markdown('</div>', unsafe_allow_html=True)
-
-
