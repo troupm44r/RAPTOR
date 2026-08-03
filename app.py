@@ -355,3 +355,6 @@ with col_d:
         st.warning("Aucune donnée disponible pour le graphique.")
 
     st.markdown('</div>', unsafe_allow_html=True)
+
+
+# test 
