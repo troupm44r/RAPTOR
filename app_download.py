@@ -338,14 +338,26 @@ CAMPAGNES = sorted(df[C["annee"]].unique().tolist())
 
 for k in FILTRES:
     st.session_state.setdefault(k, [])
-if st.session_state.get("f_campagnes") is None or any(
-        x not in CAMPAGNES for x in st.session_state.get("f_campagnes", ())):
-    st.session_state["f_campagnes"] = (CAMPAGNES[0], CAMPAGNES[-1])
+PERIODE_COMPLETE = (CAMPAGNES[0], CAMPAGNES[-1])
+
+
+def periode() -> tuple[str, str]:
+    """Période choisie ; toute valeur inattendue (ex. nouveau fichier) revient à la période complète."""
+    v = st.session_state.get("f_campagnes")
+    if isinstance(v, (list, tuple)) and len(v) == 2 and all(x in CAMPAGNES for x in v):
+        return tuple(sorted(v))
+    if isinstance(v, str) and v in CAMPAGNES:
+        return (v, v)
+    return PERIODE_COMPLETE
+
+
+if "f_campagnes" in st.session_state and tuple(st.session_state["f_campagnes"] or ()) != periode():
+    del st.session_state["f_campagnes"]   # valeur invalide : le curseur repart de la période complète
 
 
 def masque(d: pd.DataFrame, sauf: str | None = None) -> pd.Series:
     m = pd.Series(True, index=d.index)
-    a, b = st.session_state["f_campagnes"]
+    a, b = periode()
     if sauf != "f_campagnes":
         m &= d[C["annee"]].between(a, b)
     for k, (col, *_r) in FILTRES.items():
@@ -375,7 +387,8 @@ def tri_options(k):
 def reinitialiser():
     for k in FILTRES:
         st.session_state[k] = []
-    st.session_state["f_campagnes"] = (CAMPAGNES[0], CAMPAGNES[-1])
+    st.session_state.pop("f_campagnes", None)   # le curseur reprend sa valeur par défaut
+    st.session_state["complets"] = False
 
 
 def _sync(k):
@@ -395,9 +408,10 @@ def widget_filtre(k):
 
 with st.sidebar:
     st.markdown("### 📅 Période")
-    st.session_state["w_f_campagnes"] = tuple(st.session_state["f_campagnes"])
-    st.select_slider("Campagnes", options=CAMPAGNES, key="w_f_campagnes", label_visibility="collapsed",
-                     on_change=_sync, args=("f_campagnes",))
+    # Les options de ce curseur ne changent jamais : il garde directement sa valeur dans "f_campagnes"
+    # value = (début, fin) : indispensable pour que le curseur fonctionne en mode « plage »
+    st.select_slider("Campagnes", options=CAMPAGNES, value=PERIODE_COMPLETE, key="f_campagnes",
+                     label_visibility="collapsed")
     st.markdown("### 🌾 Essai")
     for k in ["f_culture", "f_pratiques"]:
         if k in FILTRES:
@@ -444,7 +458,7 @@ COUL = {p: couleur_pratique(p, TOUTES_PRATIQUES) for p in TOUTES_PRATIQUES}
 # ==========================================================================
 # EN-TÊTE
 # ==========================================================================
-a, b = st.session_state["f_campagnes"]
+a, b = periode()
 st.markdown(f"""<div class="hero"><h1>ORGC Analytics</h1>
 <p>Observatoire régional des grandes cultures · {variable.lower()} ({UNITE}) · campagnes {a} → {b}</p></div>""",
             unsafe_allow_html=True)
